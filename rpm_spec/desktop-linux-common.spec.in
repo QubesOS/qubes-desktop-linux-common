@@ -26,6 +26,8 @@ Requires:	python%{python3_pkgversion}-qubesimgconverter
 Requires:	python%{python3_pkgversion}-qubesadmin >= 4.1.14
 Requires:	python%{python3_pkgversion}-pyxdg
 Requires:	xdg-utils
+# The canonical disposable icons are supplied by qubes-artwork.
+Requires:	qubes-artwork >= 4.1.5
 
 %description
 Common code used for multiple desktop environments' Qubes integration
@@ -72,7 +74,17 @@ make -C wayland-config DESTDIR=$RPM_BUILD_ROOT install
 
 %post
 for i in /usr/share/qubes/icons/*.png ; do
-    xdg-icon-resource install --noupdate --novendor --size 48 $i
+    case "$i" in
+        */dispvm-*.png)
+            # Remove old registrations on upgrade, but leave the artwork
+            # package's icons in the devices context untouched.
+            icon_name=$(basename "$i" .png)
+            xdg-icon-resource uninstall --mode system --theme hicolor --context apps --noupdate --novendor --size 48 "$icon_name"
+            ;;
+        *)
+            xdg-icon-resource install --noupdate --novendor --size 48 "$i"
+            ;;
+    esac
 done
 xdg-icon-resource forceupdate
 
@@ -83,6 +95,9 @@ if [ "$1" = 0 ] ; then
     # no more packages left
 
     for i in /usr/share/qubes/icons/*.png ; do
+        case "$i" in
+            */dispvm-*.png) continue ;;
+        esac
         xdg-icon-resource uninstall --novendor --size 48 $i
     done
 
