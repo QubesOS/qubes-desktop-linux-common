@@ -584,6 +584,97 @@ class TC_00_Appmenus(unittest.TestCase):
             'org.qubes-os.dispvm._test_dinst_ddvm2.evince.desktop')
         self.assertPathNotExists(dispvm_evince)
 
+    def _write_png(self, path, color):
+        from PIL import Image
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.new('RGBA', (4, 4), color).save(path)
+
+    @staticmethod
+    def _files_snapshot(dirs, exclude):
+        import hashlib
+        result = {}
+        for top in dirs:
+            for root, _, files in os.walk(top):
+                if root == exclude or root.startswith(exclude + os.sep):
+                    continue
+                for name in files:
+                    path = os.path.join(root, name)
+                    with open(path, 'rb') as f:
+                        result[path] = hashlib.sha256(f.read()).hexdigest()
+        return result
+
+    def _icons_test_vms(self, icon_names):
+        tpl = TestVM('test-inst-tpl',
+            klass='TemplateVM',
+            virt_mode='pvh',
+            updateable=True,
+            provides_network=False,
+            label=self.app.labels[1])
+        self.ext.appmenus_init(tpl)
+        appvm = TestVM('test-inst-app',
+            klass='AppVM',
+            template=tpl,
+            virt_mode='pvh',
+            updateable=False,
+            provides_network=False,
+            label=self.app.labels[1])
+        self.ext.appmenus_init(appvm)
+        tpl_icons_dir = self.ext.template_icons_dirs(tpl)[0]
+        for name in icon_names:
+            self._write_png(os.path.join(tpl_icons_dir, name + '.png'),
+                            (128, 128, 128, 255))
+        return appvm
+
+    def test_010_appicons_create_menu_items_stay_in_icons_dir(self):
+        # valid names, including ones starting with "_" or containing ".."
+        valid = ['evince', '_private', 'org..example']
+        appvm = self._icons_test_vms(valid)
+
+        # icon of another qube, and a file outside basedir
+        self._write_png(os.path.join(self.basedir, 'test-other', 'apps.icons',
+                                     'other.png'), (0, 0, 255, 255))
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        self._write_png(os.path.join(outside_dir.name, 'outside.png'),
+                        (0, 255, 0, 255))
+        # absolute path without spaces, even if TMPDIR has some
+        outside_fd = os.open(outside_dir.name, os.O_RDONLY)
+        self.addCleanup(os.close, outside_fd)
+        # own (empty) template icons dir, a target for "../apps.tempicons/"
+        os.makedirs(self.ext.template_icons_dirs(appvm)[0], exist_ok=True)
+
+        icons_dir = self.ext.icons_dir(appvm)
+        dirs = (self.basedir, outside_dir.name)
+        for bad in ('../../test-other/apps.icons/other.desktop',
+                    '../apps.tempicons/evince.desktop',
+                    '/proc/self/fd/{}/outside.desktop'.format(outside_fd)):
+            with self.subTest(entry=bad):
+                entries = [name + '.desktop' for name in valid] + [bad]
+                appvm.features['menu-items'] = ' '.join(entries)
+                self.assertEqual(appvm.features['menu-items'].split(' '),
+                                 entries)
+                before = self._files_snapshot(dirs, icons_dir)
+                self.ext.appicons_create(appvm, force=True)
+                self.assertEqual(self._files_snapshot(dirs, icons_dir),
+                                 before)
+                self.assertEqual(sorted(os.listdir(icons_dir)),
+                                 sorted(name + '.png' for name in valid))
+
+    def test_011_appicons_create_menu_items_empty_entries(self):
+        appvm = self._icons_test_vms(['evince', '_private', 'xterm'])
+        icons_dir = self.ext.icons_dir(appvm)
+
+        appvm.features['menu-items'] = ' evince.desktop  _private.desktop '
+        self.ext.appicons_create(appvm)
+        self.assertEqual(sorted(os.listdir(icons_dir)),
+                         ['_private.png', 'evince.png'])
+
+        # an empty list means no icons, not all of them
+        for value in ('', '  '):
+            appvm.features['menu-items'] = value
+            self.ext.appicons_create(appvm)
+            self.assertEqual(os.listdir(icons_dir), [])
+
     def test_100_get_appmenus(self):
         self.maxDiff = None
         def _run(service, **kwargs):

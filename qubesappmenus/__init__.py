@@ -560,8 +560,11 @@ class Appmenus(object):
             os.makedirs(dstdir)
 
         if whitelist:
+            # entries are .desktop file names (see receive.get_appmenus());
+            # skip empty ones and anything with a path separator, so icons
+            # are looked up only in srcdirs and written only to dstdir
             expected_icons = [os.path.splitext(x)[0] + '.png'
-                              for x in whitelist]
+                              for x in whitelist if x and '/' not in x]
         else:
             expected_icons = list(itertools.chain.from_iterable(
                 os.listdir(srcdir)
