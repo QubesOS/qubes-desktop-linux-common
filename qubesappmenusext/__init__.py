@@ -28,6 +28,12 @@ import qubes.ext
 from qubes.utils import sanitize_stderr_for_log
 
 
+def is_auto_cleanup_dispvm(vm):
+    """Disposable removed on shutdown. qvm-appmenus does not create menu
+    entries or icons for it, see qubesappmenus.Appmenus.appmenus_create()"""
+    return vm.klass == 'DispVM' and vm.auto_cleanup
+
+
 class AppmenusExtension(qubes.ext.Extension):
     def __init__(self, *args):
         super(AppmenusExtension, self).__init__(*args)
@@ -111,6 +117,8 @@ class AppmenusExtension(qubes.ext.Extension):
 
     @qubes.ext.handler('domain-create-on-disk')
     async def create_on_disk(self, vm, event):
+        if is_auto_cleanup_dispvm(vm):
+            return
         await self.update_appmenus(vm)
 
     @qubes.ext.handler('domain-clone-files')
@@ -159,6 +167,8 @@ class AppmenusExtension(qubes.ext.Extension):
     def label_setter(self, vm, event, **kwargs):
         if vm.app.vmm.offline_mode:
             return
+        if is_auto_cleanup_dispvm(vm):
+            return
         self.collect_done_tasks(vm)
         self.vm_tasks[vm.name].append(
             asyncio.ensure_future(self.update_appmenus(vm)))
@@ -189,8 +199,9 @@ class AppmenusExtension(qubes.ext.Extension):
         if oldvalue and oldvalue != newvalue:
             self.vm_tasks[vm.name].append(
                 asyncio.ensure_future(self.remove_appmenus(vm.name, oldvalue)))
-        self.vm_tasks[vm.name].append(
-            asyncio.ensure_future(self.update_appmenus(vm)))
+        if not is_auto_cleanup_dispvm(vm):
+            self.vm_tasks[vm.name].append(
+                asyncio.ensure_future(self.update_appmenus(vm)))
 
     @qubes.ext.handler('domain-feature-delete:appmenus-dispvm')
     def on_feature_del_appmenus_dispvm(self, vm, event, feature):
@@ -218,6 +229,8 @@ class AppmenusExtension(qubes.ext.Extension):
             value, oldvalue=None):
         if vm.app.vmm.offline_mode:
             return
+        if is_auto_cleanup_dispvm(vm):
+            return
         self.collect_done_tasks(vm)
         self.vm_tasks[vm.name].append(
             asyncio.ensure_future(self.update_appmenus(vm)))
@@ -225,6 +238,8 @@ class AppmenusExtension(qubes.ext.Extension):
     @qubes.ext.handler('domain-feature-delete:internal')
     def on_feature_del_internal(self, vm, event, feature):
         if vm.app.vmm.offline_mode:
+            return
+        if is_auto_cleanup_dispvm(vm):
             return
         self.collect_done_tasks(vm)
         self.vm_tasks[vm.name].append(

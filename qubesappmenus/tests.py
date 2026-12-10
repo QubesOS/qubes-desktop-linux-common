@@ -22,6 +22,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
 # USA.
 
+import asyncio
 import io
 import os
 import shutil
@@ -46,9 +47,13 @@ except ModuleNotFoundError as e:
     qubes_ext_module = types.ModuleType('qubes.ext')
     qubes_utils_module = types.ModuleType('qubes.utils')
 
-    def handler(*args, **kwargs):
-        # Only decorator registration is needed for these unit tests.
-        return lambda func: func
+    def handler(*events, **kwargs):
+        # Record the events like qubes.ext.handler(), the tests deliver
+        # events to the handlers registered for them.
+        def decorator(func):
+            func.ha_events = events
+            return func
+        return decorator
 
     qubes_ext_module.handler = handler
     qubes_ext_module.Extension = object
@@ -130,12 +135,44 @@ class TestAppmenusExtVM(object):
     app = TestAppmenusExtApp()
 
     def __init__(self, template_for_dispvms=False,
-            appmenus_dispvm=False):
+            appmenus_dispvm=False, klass='AppVM', auto_cleanup=False):
         self.name = 'test-ext-vm'
+        self.klass = klass
+        if klass == 'DispVM':
+            self.auto_cleanup = auto_cleanup
+        self.guivm = 'dom0'
         self.template_for_dispvms = template_for_dispvms
         self.features = TestFeatures(self)
         if appmenus_dispvm:
             self.features['appmenus-dispvm'] = '1'
+
+# Events of a disposable started with "qvm-run --dispvm" and of a preloaded
+# one, as qubes.vm.dispvm.DispVM fires them: the features of the disposable
+# template are copied after domain-init, and a preloaded disposable is
+# "internal" until it is used.
+DISPVM_EVENTS = (
+    ('domain-init', {}),
+    ('domain-feature-set:menu-items',
+        {'feature': 'menu-items', 'value': 'xterm.desktop'}),
+    ('domain-create-on-disk', {}),
+    ('domain-remove-from-disk', {}),
+)
+PRELOADED_DISPVM_EVENTS = (
+    ('domain-init', {}),
+    ('domain-feature-set:menu-items',
+        {'feature': 'menu-items', 'value': 'xterm.desktop'}),
+    ('domain-feature-set:internal', {'feature': 'internal', 'value': True}),
+    ('domain-create-on-disk', {}),
+    ('domain-feature-delete:internal', {'feature': 'internal'}),
+    ('domain-remove-from-disk', {}),
+)
+LABEL_SET_EVENTS = (
+    ('property-set:label', {'name': 'label', 'newvalue': 'red'}),
+)
+GUIVM_SET_EVENTS = (
+    ('property-set:guivm',
+        {'name': 'guivm', 'newvalue': 'sys-gui', 'oldvalue': 'dom0'}),
+)
 
 VMPREFIX = 'test-'
 
@@ -206,6 +243,62 @@ class TC_00_Appmenus(unittest.TestCase):
             collect_done_tasks.assert_not_called()
             update_appmenus.assert_not_called()
             ensure_future.assert_not_called()
+
+    @staticmethod
+    def count_menu_calls(ext, vm, events):
+        """Deliver *events* of *vm* to the extension handlers registered for
+        them, as qubesd does; return the number of menu updates and removals
+        started"""
+        update_appmenus = unittest.mock.AsyncMock()
+        remove_appmenus = unittest.mock.AsyncMock()
+
+        async def deliver_events():
+            for event, kwargs in events:
+                for func in vars(type(ext)).values():
+                    if event in getattr(func, 'ha_events', ()):
+                        result = func(ext, vm, event, **kwargs)
+                        if asyncio.iscoroutine(result):
+                            await result
+            await ext.collect_pending_tasks(vm)
+
+        with unittest.mock.patch.object(ext, 'update_appmenus',
+                update_appmenus), \
+                unittest.mock.patch.object(ext, 'remove_appmenus',
+                    remove_appmenus):
+            # not asyncio.run(): it unsets the thread's event loop, which
+            # core-admin's tests keep using when run in the same process
+            loop = asyncio.new_event_loop()
+            try:
+                loop.run_until_complete(deliver_events())
+            finally:
+                loop.close()
+        return update_appmenus.call_count, remove_appmenus.call_count
+
+    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
+        # qvm-appmenus creates no menu entries for such disposable, do not
+        # make a new disposable wait for it; the removals stay, they also
+        # delete what qvm-sync-appmenus stored for it
+        for name, events, removals in (('disposable', DISPVM_EVENTS, 1),
+                ('preloaded', PRELOADED_DISPVM_EVENTS, 2),
+                ('label', LABEL_SET_EVENTS, 0),
+                ('guivm', GUIVM_SET_EVENTS, 1)):
+            with self.subTest(name):
+                ext = qubesappmenusext.AppmenusExtension()
+                vm = TestAppmenusExtVM(klass='DispVM', auto_cleanup=True)
+                updates, removed = self.count_menu_calls(ext, vm, events)
+                self.assertEqual(updates, 0)
+                self.assertEqual(removed, removals)
+
+    def test_000_appmenus_ext_named_dispvm_updated(self):
+        for klass in ('DispVM', 'AppVM'):
+            for name, events, calls in (('lifecycle', DISPVM_EVENTS, (2, 1)),
+                    ('label', LABEL_SET_EVENTS, (1, 0)),
+                    ('guivm', GUIVM_SET_EVENTS, (1, 1))):
+                with self.subTest(klass=klass, events=name):
+                    ext = qubesappmenusext.AppmenusExtension()
+                    vm = TestAppmenusExtVM(klass=klass, auto_cleanup=False)
+                    self.assertEqual(
+                        self.count_menu_calls(ext, vm, events), calls)
 
     def test_000_appmenus_ext_template_for_dispvms_needs_feature(self):
         vm = TestAppmenusExtVM(
