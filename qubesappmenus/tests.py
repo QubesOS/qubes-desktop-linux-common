@@ -22,6 +22,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
 # USA.
 
+import asyncio
 import io
 import os
 import shutil
@@ -245,6 +246,20 @@ class TC_00_Appmenus(unittest.TestCase):
                 vm, None, 'appmenus-dispvm'),
             True)
 
+
+    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
+        ext = qubesappmenusext.AppmenusExtension()
+        guivm = TestVM('test-guivm', 'AppVM')
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        for vm in (
+                TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True),
+                TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
+                    auto_cleanup=False),
+                TestVM('test-vm', 'AppVM', guivm=guivm)):
+            loop.run_until_complete(ext.update_appmenus(vm))
+        self.assertEqual(guivm.features['menu-update-pending-for'],
+            'test-named-dispvm test-vm')
 
     def test_000_templates_dirs(self):
         self.assertEqual(
