@@ -560,8 +560,9 @@ class Appmenus(object):
             os.makedirs(dstdir)
 
         if whitelist:
+            # entries are file names; one with "/" could point outside dstdir
             expected_icons = [os.path.splitext(x)[0] + '.png'
-                              for x in whitelist]
+                              for x in whitelist if '/' not in x]
         else:
             expected_icons = list(itertools.chain.from_iterable(
                 os.listdir(srcdir)
