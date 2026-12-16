@@ -34,6 +34,7 @@ import unittest.mock
 
 import logging
 import importlib.resources
+import PIL.Image
 import qubesappmenus
 import qubesappmenus.receive
 
@@ -583,6 +584,27 @@ class TC_00_Appmenus(unittest.TestCase):
         dispvm_evince = os.path.join(appmenus_dir,
             'org.qubes-os.dispvm._test_dinst_ddvm2.evince.desktop')
         self.assertPathNotExists(dispvm_evince)
+
+    def test_010_appicons_create_skips_paths(self):
+        self.appvm.label = self.app.labels[1]
+        tpl_dir = self.ext.template_icons_dirs(self.template)[0]
+        other_icon = os.path.join(
+            self.basedir, 'test-other', 'apps.icons', 'xterm.png')
+        for path in (os.path.join(tpl_dir, 'evince.png'),
+                os.path.join(tpl_dir, 'xterm.png'), other_icon):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            PIL.Image.new('RGBA', (1, 1), (128, 128, 128, 255)).save(path)
+        with open(other_icon, 'rb') as f:
+            other_data = f.read()
+
+        self.appvm.features['menu-items'] = \
+            'evince.desktop ../../test-other/apps.icons/xterm.desktop'
+        self.ext.appicons_create(self.appvm, force=True)
+
+        with open(other_icon, 'rb') as f:
+            self.assertEqual(f.read(), other_data)
+        self.assertEqual(os.listdir(self.ext.icons_dir(self.appvm)),
+            ['evince.png'])
 
     def test_100_get_appmenus(self):
         self.maxDiff = None
