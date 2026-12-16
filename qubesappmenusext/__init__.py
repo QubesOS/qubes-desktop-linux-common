@@ -57,6 +57,9 @@ class AppmenusExtension(qubes.ext.Extension):
             self.log.warning('Command \'%s\' failed', ' '.join(command))
 
     async def update_appmenus(self, vm):
+        if vm.klass == 'DispVM' and vm.auto_cleanup:
+            # qvm-appmenus creates no menus for it
+            return
         guivm = vm.guivm
         if not guivm:
             self.log.warning("VM for '%s' does not have GUI VM, not updating menu", vm.name)
