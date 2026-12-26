@@ -221,6 +221,19 @@ class TC_00_Appmenus(unittest.TestCase):
             lambda ext: ext.template_for_dispvms_setter(vm, None),
             True)
 
+    def test_000_appmenus_ext_provides_network(self):
+        vm = TestAppmenusExtVM(
+            template_for_dispvms=False,
+            appmenus_dispvm=False)
+
+        self.assertUpdateScheduled(
+            lambda ext: ext.provides_network_setter(
+                vm, None, name='provides_network', newvalue=True),
+            True)
+        ext_class = qubesappmenusext.AppmenusExtension
+        self.assertIsNot(
+            ext_class.provides_network_setter, ext_class.guivm_setter)
+
     def test_000_appmenus_ext_dispvm_feature_needs_property(self):
         vm = TestAppmenusExtVM(
             template_for_dispvms=False,
