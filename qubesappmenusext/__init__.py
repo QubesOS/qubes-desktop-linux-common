@@ -182,7 +182,7 @@ class AppmenusExtension(qubes.ext.Extension):
             asyncio.ensure_future(self.update_appmenus(vm)))
 
     @qubes.ext.handler('property-set:guivm')
-    def provides_network_setter(self, vm, event, name, newvalue, oldvalue=None):
+    def guivm_setter(self, vm, event, name, newvalue, oldvalue=None):
         if vm.app.vmm.offline_mode:
             return
         self.collect_done_tasks(vm)
