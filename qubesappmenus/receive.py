@@ -61,7 +61,7 @@ appmenus_line_count = 100000
 # regexps for sanitization of retrieved values
 std_re = re.compile(r"\A[/a-zA-Z0-9.,:&()_ +-]*\Z")
 fields_regexp = {
-    "Name": std_re,
+    "Name": re.compile(r"\A[/a-zA-Z0-9.,:!&()_ +-]*\Z"),
     "GenericName": std_re,
     "Comment": std_re,
     "StartupWMClass": re.compile(r"\A[a-zA-Z0-9/_.-]*\Z"),

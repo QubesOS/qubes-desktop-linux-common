@@ -645,6 +645,17 @@ class TC_00_Appmenus(unittest.TestCase):
         }
         self.assertEqual(expected_appmenus, appmenus)
 
+    def test_101_exclamation_mark_in_name(self):
+        data = (
+            'org.gnome.GTG.desktop:Name=Getting Things GNOME!\n'
+            'org.gnome.GTG.desktop:Exec=gtg!\n'
+        )
+        with unittest.mock.patch('sys.stdin', io.StringIO(data)):
+            appmenus = qubesappmenus.receive.get_appmenus(None)
+        self.assertEqual(appmenus, {
+            'org.gnome.GTG': {'Name': 'Getting Things GNOME!'},
+        })
+
     def test_110_create_template(self):
         values = {
             'Name': 'Document Viewer',
