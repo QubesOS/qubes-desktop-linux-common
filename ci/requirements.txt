@@ -9,3 +9,4 @@ lxml
 pyxdg
 Pillow
 numpy
+xcffib

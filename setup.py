@@ -22,7 +22,7 @@ if __name__ == '__main__':
             'console_scripts': [
                 'qvm-sync-appmenus = qubesappmenus.receive:main',
                 'qvm-appmenus = qubesappmenus:main',
-                'qubes-dom0-copy-to-clipboard = qubesclipboard:main',
+                'qvm-copy-to-clipboard = qubesclipboard:main',
             ],
             'qubes.ext': [
                 'qubesappmenus = qubesappmenusext:AppmenusExtension',

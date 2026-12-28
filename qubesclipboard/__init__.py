@@ -19,12 +19,12 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
 # USA.
 
-"""Copy text from dom0 to the Qubes global clipboard.
+"""Copy local text to the Qubes global clipboard.
 
 The global clipboard is a set of files under /var/run/qubes written by
 qubes-guid and by the clipboard widget. This module writes them the same
-way the widget does for its "Copy dom0 clipboard" action, but without a
-graphical session, and provides the qubes-dom0-copy-to-clipboard tool.
+way the widget does for its "Copy dom0 clipboard" action, and provides the
+qvm-copy-to-clipboard tool.
 """
 
 import argparse
@@ -32,7 +32,11 @@ import contextlib
 import fcntl
 import json
 import os
+import socket
 import sys
+
+import xcffib
+import xcffib.xproto
 
 DATA = '/var/run/qubes/qubes-clipboard.bin'
 METADATA = DATA + '.metadata'
@@ -59,16 +63,41 @@ def appviewer_lock():
         os.close(fd)
 
 
-def copy_to_global_clipboard(data):
-    """Put UTF-8 encoded *data* into the global clipboard as copied from dom0.
+def x_server_time():
+    """Get the current X server time. The protocol has no request for it, so
+    change a property and read the time from the resulting event."""
+    conn = xcffib.connect()
+    try:
+        window = conn.generate_id()
+        conn.core.CreateWindow(
+            0, window, conn.get_setup().roots[conn.pref_screen].root,
+            0, 0, 1, 1, 0, xcffib.xproto.WindowClass.InputOnly, 0,
+            xcffib.xproto.CW.EventMask,
+            [xcffib.xproto.EventMask.PropertyChange])
+        conn.core.ChangeProperty(
+            xcffib.xproto.PropMode.Append, window,
+            xcffib.xproto.Atom.WM_NAME, xcffib.xproto.Atom.STRING, 8, 0, b'')
+        conn.flush()
+        while True:
+            event = conn.wait_for_event()
+            if isinstance(event, xcffib.xproto.PropertyNotifyEvent):
+                return event.time
+    finally:
+        conn.disconnect()
 
-    The X event timestamp is 0, since there is no key press behind this
-    copy. qubes-guid discards a secure paste older than that timestamp, so
-    0 never blocks a paste.
+
+def copy_to_global_clipboard(data):
+    """Put UTF-8 encoded *data* into the global clipboard as copied from the
+    local qube.
+
+    qubes-guid discards a secure paste older than the X event timestamp. There
+    is no key press behind this copy, so use the current X server time.
     """
+    vmname = socket.gethostname()
+    timestamp = x_server_time()
     metadata = {
-        'vmname': 'dom0',
-        'xevent_timestamp': 0,
+        'vmname': vmname,
+        'xevent_timestamp': timestamp,
         'successful': 1,
         'copy_action': 1,
         'paste_action': 0,
@@ -86,7 +115,7 @@ def copy_to_global_clipboard(data):
         with open(DATA, 'wb') as data_file:
             data_file.write(data)
         with open(XEVENT, 'w', encoding='ascii') as xevent_file:
-            xevent_file.write('0')
+            xevent_file.write(str(timestamp))
         # the widget trusts .metadata only if it is newer than the data
         # file, and qubes-guid parses it line by line, one "key":value
         # pair per line without whitespace
@@ -95,7 +124,7 @@ def copy_to_global_clipboard(data):
                 json.dumps(metadata, indent=0, separators=(',', ':')) + '\n')
         # the widget watches the .source file, so write it last
         with open(SOURCE, 'w', encoding='ascii') as source_file:
-            source_file.write('dom0')
+            source_file.write(vmname)
 
 
 def is_text(data):
@@ -128,7 +157,7 @@ def read_input(path):
 
 
 parser = argparse.ArgumentParser(
-    description='Copy text from dom0 to the Qubes global clipboard, then '
+    description='Copy local text to the Qubes global clipboard, then '
                 'paste it in a qube with the secure paste shortcut '
                 '(Ctrl+Shift+V by default).')
 parser.add_argument(
@@ -144,7 +173,7 @@ parser.add_argument(
 
 
 def main(args=None):
-    """main function for qubes-dom0-copy-to-clipboard tool"""
+    """main function for qvm-copy-to-clipboard tool"""
     args = parser.parse_args(args)
 
     if args.file == '-' and sys.stdin.isatty() and not args.quiet:
@@ -180,7 +209,7 @@ def main(args=None):
 
     try:
         copy_to_global_clipboard(data)
-    except OSError as e:
+    except (OSError, xcffib.ConnectionException) as e:
         print('Cannot write to the global clipboard: {}'.format(e),
               file=sys.stderr)
         return 1

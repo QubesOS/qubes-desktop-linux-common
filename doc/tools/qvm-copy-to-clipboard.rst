@@ -1,20 +1,21 @@
-============================
-qubes-dom0-copy-to-clipboard
-============================
+=====================
+qvm-copy-to-clipboard
+=====================
 
 NAME
 ====
-qubes-dom0-copy-to-clipboard - copy text from dom0 to the Qubes global clipboard
+qvm-copy-to-clipboard - copy local text to the Qubes global clipboard
 
 SYNOPSIS
 ========
-| qubes-dom0-copy-to-clipboard [options] [FILE]
+| qvm-copy-to-clipboard [options] [FILE]
 
 DESCRIPTION
 ===========
-qubes-dom0-copy-to-clipboard puts the contents of FILE, or of standard input when FILE is omitted or is a single hyphen ('-'), into the Qubes global clipboard, as if it had been copied from dom0 with the clipboard widget.
+qvm-copy-to-clipboard puts the contents of FILE, or of standard input when FILE is omitted or is a single hyphen ('-'), into the Qubes global clipboard, as if it had been copied with the clipboard widget.
 The text can then be pasted in any qube with the secure paste shortcut (Ctrl+Shift+V by default).
-Unlike the widget it needs no graphical session, so it can be used from a terminal or a script, for example to hand a long log file to a qube for a bug report.
+It can be used from a terminal or a script in dom0 or in a GUI qube, for example to hand a long log file to a qube for a bug report.
+It needs access to the X server, so DISPLAY must be set.
 
 The Qubes clipboard protocol only carries UTF-8 text, so binary data and text in other encodings are rejected; use qvm-copy for those.
 Input larger than the clipboard buffer (256000 bytes) is rejected as well, unless --truncate is given.
@@ -36,7 +37,7 @@ EXIT STATUS
     The text was copied.
 
 1
-    The input could not be read, was empty, or the clipboard files could not be written.
+    The input could not be read, was empty, the X server could not be reached, or the clipboard files could not be written.
 
 2
     Invalid arguments, or the input is not UTF-8 text.

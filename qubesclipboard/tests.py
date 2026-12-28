@@ -31,6 +31,9 @@ import tempfile
 import unittest
 import unittest.mock
 
+import xcffib
+import xcffib.xproto
+
 import qubesclipboard
 
 MAX_SIZE = qubesclipboard.MAX_CLIPBOARD_SIZE
@@ -54,6 +57,12 @@ class TC_00_Clipboard(unittest.TestCase):
             path = os.path.join(self.tmpdir,
                 os.path.basename(getattr(qubesclipboard, name)))
             patcher = unittest.mock.patch.object(qubesclipboard, name, path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for target, value in (
+                ('x_server_time', 4000000000), ('socket.gethostname', 'sys-gui')):
+            patcher = unittest.mock.patch(
+                'qubesclipboard.' + target, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -84,11 +93,12 @@ class TC_00_Clipboard(unittest.TestCase):
 
         self.assertEqual(self.read_file('qubes-clipboard.bin'), data)
         self.assertEqual(self.read_file('qubes-clipboard.bin.source'),
-            b'dom0')
-        self.assertEqual(self.read_file('qubes-clipboard.bin.xevent'), b'0')
+            b'sys-gui')
+        self.assertEqual(self.read_file('qubes-clipboard.bin.xevent'),
+            b'4000000000')
         self.assertEqual(json.loads(self.read_metadata()), {
-            'vmname': 'dom0',
-            'xevent_timestamp': 0,
+            'vmname': 'sys-gui',
+            'xevent_timestamp': 4000000000,
             'successful': 1,
             'copy_action': 1,
             'paste_action': 0,
@@ -111,7 +121,7 @@ class TC_00_Clipboard(unittest.TestCase):
         self.assertEqual(lines[-2:], ['}', ''])
         for line in lines[1:-2]:
             self.assertRegex(line, r'^"[A-Za-z0-9_-]+":["A-Za-z0-9_-]+,?$')
-        self.assertIn('"vmname":"dom0",', lines)
+        self.assertIn('"vmname":"sys-gui",', lines)
         self.assertIn('"sent_size":4,', lines)
 
     def test_002_files_written_under_lock_source_last(self):
@@ -240,6 +250,15 @@ class TC_00_Clipboard(unittest.TestCase):
         self.assertEqual(retcode, 1)
         self.assertIn('Cannot write to the global clipboard: denied', stderr)
 
+    def test_019_no_x_server(self):
+        qubesclipboard.x_server_time.side_effect = \
+            xcffib.ConnectionException(1)
+        retcode, stderr = self.run_tool(stdin=b'text')
+        self.assertEqual(retcode, 1)
+        self.assertIn('Cannot write to the global clipboard', stderr)
+        # the previous clipboard content must stay untouched
+        self.assertEqual(os.listdir(self.tmpdir), [])
+
     def test_020_end_to_end(self):
         """Run the tool against real files, without mocking the writer"""
         retcode, stderr = self.run_tool('-q', stdin=b'hello')
@@ -247,12 +266,26 @@ class TC_00_Clipboard(unittest.TestCase):
         self.assertEqual(stderr, '')
         self.assertEqual(self.read_file('qubes-clipboard.bin'), b'hello')
         self.assertEqual(self.read_file('qubes-clipboard.bin.source'),
-            b'dom0')
+            b'sys-gui')
         self.assertEqual(json.loads(self.read_metadata())['sent_size'], 5)
 
 
+class TC_10_XServerTime(unittest.TestCase):
+    def test_000_time_from_property_event(self):
+        with unittest.mock.patch('xcffib.connect') as connect:
+            conn = connect.return_value
+            event = unittest.mock.Mock(
+                spec=xcffib.xproto.PropertyNotifyEvent, time=1234)
+            # clients get MappingNotify without asking for it
+            conn.wait_for_event.side_effect = [
+                unittest.mock.Mock(spec=xcffib.xproto.MappingNotifyEvent),
+                event]
+            self.assertEqual(qubesclipboard.x_server_time(), 1234)
+            conn.disconnect.assert_called_once_with()
+
+
 def list_tests():
-    return (TC_00_Clipboard,)
+    return (TC_00_Clipboard, TC_10_XServerTime)
 
 if __name__ == '__main__':
     unittest.main()
