@@ -25,6 +25,7 @@ Requires:	python%{python3_pkgversion}-qubesimgconverter
 # for --force-root support
 Requires:	python%{python3_pkgversion}-qubesadmin >= 4.1.14
 Requires:	python%{python3_pkgversion}-pyxdg
+Requires:	python%{python3_pkgversion}-xcffib
 Requires:	xdg-utils
 
 %description
@@ -92,6 +93,7 @@ fi
 %files
 %defattr(-,root,root,-)
 %{_bindir}/qvm-xkill
+%{_bindir}/qvm-copy-to-clipboard
 %{_mandir}/man1/qvm-*.1*
 %dir %{python3_sitelib}/qubesdesktop-*.egg-info
 %{python3_sitelib}/qubesdesktop-*.egg-info/*
@@ -115,6 +117,12 @@ fi
 %dir %{python3_sitelib}/qubesappmenusext/__pycache__
 %{python3_sitelib}/qubesappmenusext/__pycache__/*
 %{python3_sitelib}/qubesappmenusext/__init__.py
+
+%dir %{python3_sitelib}/qubesclipboard
+%dir %{python3_sitelib}/qubesclipboard/__pycache__
+%{python3_sitelib}/qubesclipboard/__pycache__/*
+%{python3_sitelib}/qubesclipboard/__init__.py
+%{python3_sitelib}/qubesclipboard/tests.py
 
 /etc/qubes-rpc/qubes.SyncAppMenus
 /etc/qubes-rpc/qubes.UpdateAppMenusFor

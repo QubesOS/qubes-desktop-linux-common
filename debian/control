@@ -18,6 +18,7 @@ Package: qubes-desktop-linux-common
 Architecture: any
 Depends:
  python3-qubesimgconverter,
+ python3-xcffib,
  python3-xdg,
  qubes-core-admin-client (>= 4.1.14),
  ${python3:Depends},
